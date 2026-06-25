@@ -109,9 +109,9 @@ export interface QueryFilter {
   /**
    * The active filter is a nested expression (cross-field OR / bracket group)
    * the flat facet sidebar cannot represent (Search/Filter v2). When true the
-   * facets render READ-ONLY (values + counts still shown, controls disabled)
-   * under a hint banner — the search bar is the editor for that filter; "Clear
-   * all" returns to editing facets here.
+   * facets render READ-ONLY (value lists still shown, controls disabled) under a
+   * hint banner — the search bar is the editor for that filter; "Clear all"
+   * returns to editing facets here.
    */
   isAdvancedFilter?: boolean;
 }

@@ -1250,8 +1250,8 @@ export function useSidebarFilterState(
     ): { isDisabled: boolean; reason?: string } => {
       // A nested tree (cross-field OR / brackets) can't be expressed as flat
       // facets, so the sidebar is read-only while one is active — the search bar
-      // is the editor. We still render the facets (values + counts) rather than
-      // hiding them, just with their controls disabled.
+      // is the editor. We still render the facet value lists rather than hiding
+      // them behind a notice, just with their controls disabled.
       if (isAdvancedFilter) {
         return {
           isDisabled: true,
