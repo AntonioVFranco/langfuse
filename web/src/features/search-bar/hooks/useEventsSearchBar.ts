@@ -91,7 +91,7 @@ export function useEventsSearchBar({
 }): {
   store: SearchBarStore;
   commit: () => string | null;
-  applyFilters: (filters: FilterState) => void;
+  applyFilters: (filterInput: FilterInput) => void;
 } {
   // Latest observed options, read inside commit and by the store's draft
   // validation so both route `scores.<name>` by the same observed score type.
@@ -150,31 +150,45 @@ export function useEventsSearchBar({
 
   // Re-attach the filters the grammar can't represent so neither a grammar
   // commit nor an AI apply ever drops them (no-silent-drop contract) — but drop
-  // any skipped filter whose (column, key) the new set just produced, so an
+  // any skipped filter whose (column, key) the new input just produced, so an
   // explicit edit replaces it instead of duplicating the column in URL state.
-  const mergeWithSkipped = useCallback((filters: FilterState): FilterState => {
-    const producedKeys = new Set(filters.map((f) => filterIdentity(f)));
-    const preserved = skippedFiltersRef.current.filter(
-      (f) => !producedKeys.has(filterIdentity(f)),
-    );
-    return preserved.length > 0 ? [...filters, ...preserved] : filters;
-  }, []);
+  // Works for a flat array OR a tree: the input's leaves are the produced set,
+  // and combineFilterInputsWithAnd ANDs the preserved leaves on as a single outer
+  // AND (never inside a user OR) and flattens AND-of-AND to spare the depth budget.
+  const mergeWithSkipped = useCallback(
+    (filterInput: FilterInput | null | undefined): FilterInput => {
+      const producedLeaves =
+        filterInput == null
+          ? []
+          : Array.isArray(filterInput)
+            ? filterInput
+            : getFilterExpressionLeafFilters(filterInput);
+      const producedKeys = new Set(
+        producedLeaves.map((f) => filterIdentity(f)),
+      );
+      const preserved = skippedFiltersRef.current.filter(
+        (f) => !producedKeys.has(filterIdentity(f)),
+      );
+      return (
+        combineFilterInputsWithAnd(filterInput ?? undefined, preserved) ?? []
+      );
+    },
+    [],
+  );
 
-  // Apply an externally-produced filter set (the AI filter generator) the same
-  // way a commit does — preserving skipped filters — instead of a raw replace
-  // that would silently drop them. The model receives the bar's full committed
-  // text as refine context (free text rendered inline) and returns the COMPLETE
-  // updated FilterState, so applying it must write all three URL lanes like a
-  // grammar commit does: anything the model didn't re-emit is dropped, including
-  // the free text. Clearing searchQuery / resetting searchType to the default is
-  // what makes "drop the free text" actually stick — otherwise the stale
-  // searchQuery survives and resetTo re-derives it back into the bar.
+  // Apply an externally-produced filter (the AI filter generator) the same way a
+  // commit does — preserving skipped filters — instead of a raw replace that
+  // would silently drop them. The model returns the COMPLETE updated filter (a
+  // flat list OR a nested OR/grouped tree), so applying it writes all three URL
+  // lanes like a grammar commit: anything the model didn't re-emit is dropped,
+  // including the free text. Clearing searchQuery / resetting searchType to the
+  // default is what makes "drop the free text" actually stick — otherwise the
+  // stale searchQuery survives and resetTo re-derives it back into the bar.
   const applyFilters = useCallback(
-    (filters: FilterState) => {
+    (filterInput: FilterInput) => {
       const { setFilterExpression, setSearchQuery, setSearchType } =
         applyRef.current;
-      // The AI generator returns a flat FilterState (a valid FilterInput).
-      setFilterExpression(mergeWithSkipped(filters));
+      setFilterExpression(mergeWithSkipped(filterInput));
       setSearchQuery(null);
       if (!sameScopes(DEFAULT_SEARCH_TYPE, searchTypeRef.current)) {
         setSearchType(DEFAULT_SEARCH_TYPE);
@@ -194,28 +208,11 @@ export function useEventsSearchBar({
     }
     const { setFilterExpression, setSearchQuery, setSearchType } =
       applyRef.current;
-    // drops them (no-silent-drop contract) — but drop any skipped filter whose
-    // (column, key) the bar just produced, so an explicit bar edit replaces it
-    // instead of duplicating the column in URL state. Leaves come from the flat
-    // array or, for a tree, all of its leaf conditions.
-    const lowered = result.filterInput;
-    const producedLeaves =
-      lowered == null
-        ? []
-        : Array.isArray(lowered)
-          ? lowered
-          : getFilterExpressionLeafFilters(lowered);
-    const producedKeys = new Set(producedLeaves.map((f) => filterIdentity(f)));
-    const preserved = skippedFiltersRef.current.filter(
-      (f) => !producedKeys.has(filterIdentity(f)),
-    );
-    // Combine the lowered query with the preserved (grammar-less) filters as a
-    // single AND. combineFilterInputsWithAnd flattens AND-of-AND (so the depth
-    // budget is not wasted) and stays a flat array when everything is a leaf —
-    // a tree result wraps in an outer AND so the preserved leaves never widen
-    // the user's OR.
-    const committedFilterInput: FilterInput =
-      combineFilterInputsWithAnd(lowered, preserved) ?? [];
+    // Re-attach the grammar-less (skipped) filters, dropping any whose column the
+    // bar just re-produced — the same no-silent-drop merge the AI apply uses. It
+    // ANDs the preserved leaves on as an outer AND (never inside a user OR) and
+    // stays a flat array when everything is a leaf.
+    const committedFilterInput = mergeWithSkipped(result.filterInput);
     setFilterExpression(committedFilterInput);
     setSearchQuery(result.searchQuery);
     // Only write searchType when it actually changed. planCommit coerces a
@@ -240,7 +237,7 @@ export function useEventsSearchBar({
         searchType: result.searchType,
       }).text,
     );
-  }, [store, projectId]);
+  }, [store, projectId, mergeWithSkipped]);
 
   return { store, commit, applyFilters };
 }

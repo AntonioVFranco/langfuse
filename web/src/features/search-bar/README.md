@@ -278,21 +278,27 @@ the wand only survives on non-bar/embedded surfaces and the v3 traces table).
 - **The endpoint.** `server/router.ts` (`searchBar.generateFilter`), NOT the
   legacy `naturalLanguageFilters.createCompletion`. Its prompt is built from
   THIS registry (`server/buildFilterPrompt.ts`, derived from `FIELDS` +
-  `SCORE_COLUMNS`), so the model's vocabulary IS the grammar. It asks for a flat
-  `FilterState` (an array of `singleFilter`), then **round-trips it through
-  `filterStateToQueryText` server-side and returns only the filters that lower
-  to bar pills** — a hallucinated/non-v4 column lands in `skippedFilters` and is
-  dropped before it reaches the client. A unit test
+  `SCORE_COLUMNS`), so the model's vocabulary IS the grammar. It returns a
+  `FilterInput`: a flat `FilterState` (plain AND — the default) OR a nested
+  `{type:"group",operator,conditions}` tree when the request needs cross-field OR
+  or bracketing. `parseGeneratedFilters` **round-trips the output through the
+  reverse adapter server-side and returns only what lowers to bar pills.** Flat
+  arrays are filtered per element (one bad filter never discards the valid
+  siblings); a tree is **all-or-nothing** (dropping a leaf would change the OR's
+  meaning) and is also rejected if it exceeds the depth/node bounds. A unit test
   (`__tests__/server/unit/searchBarFilterPrompt.servertest.ts`) asserts every
   field's prompt-recommended `type` round-trips, so the prompt can't drift from
-  the reverse adapter.
+  the reverse adapter; `parseFilterCompletion.servertest.ts` covers both paths.
 - **Apply-immediately.** The result is applied via `useEventsSearchBar`'s
   `applyFilters` (it preserves grammar-less `skippedFilters` like a commit, then
-  writes `setFilterState`), so on returning to grammar mode `resetTo` re-derives
-  the generated filters as editable pills. There is no separate AI→bar sync path.
+  writes `setFilterExpression`), so on returning to grammar mode `resetTo`
+  re-derives the generated filters as editable pills (a tree renders as
+  parenthesized OR text). `applyFilters` and `commit` share one merge helper:
+  it ANDs the preserved skipped leaves onto the result (`combineFilterInputsWithAnd`),
+  so they never widen a user OR. There is no separate AI→bar sync path.
 - **Refine clears the free-text lane.** When opened with filters present, the
   bar's full committed text (free text rendered inline) is the refine context
-  sent to the model, which returns the COMPLETE updated `FilterState`. So
+  sent to the model, which returns the COMPLETE updated filter (flat or tree). So
   `applyFilters` also clears `searchQuery` and resets `searchType` to
   `DEFAULT_SEARCH_TYPE` — anything the model didn't re-emit is dropped, including
   free text the user asked to remove. Without this, a stale `searchQuery` would
