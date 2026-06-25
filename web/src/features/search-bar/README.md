@@ -64,8 +64,11 @@ text inside an OR remain commit-blocking diagnostics, not silent drops — the
 backend has no general NOT, and free text is a global AND term. There is no
 FTS `*` operator: the events tRPC filter contract has none.
 
-`OR`/`AND`/`NOT`/`( )` are the **uppercase** grammar operators. Lowercase
-`or`/`and`/`not` stay reserved free-text tokens (quote them to search literally).
+`OR`/`AND` are **case-insensitive** operators — a user typing `or` means the
+operator, and the bar canonicalizes it to uppercase on commit (`canonicalizeKeywords`)
+so the operator is visible. To search the literal word, quote it (`"or"`). `NOT`
+stays uppercase-only; lowercase `not` and `!` are reserved and point the user at
+the `-field:value` exclusion form.
 
 **Full-text search.** It matches as a **contiguous substring** server-side
 (`clickhouse-sql/search.ts`, `ILIKE %query%`) and is expressed field-style:
@@ -107,13 +110,13 @@ two remaining multi-scope states still drop their id channel on the next commit:
 two without a real per-column "all fields" scope — deferred past beta. Trigger is
 narrow (a legacy URL from the old dropdown + the bar enabled + a commit).
 
-Operator-looking tokens that aren't supported are **reserved** — they emit an
-explicit "not supported" diagnostic instead of silently becoming free text:
-`!`, lowercase `not` (use `-field:value` to exclude). Lowercase `or`/`and` are
-reserved too — use uppercase `OR`/`AND` for the boolean operators, or
-`field:(A OR B)` for one field's values. Quote a reserved word (`"or"`) to
-search for it as literal text. Top-level grouping with `( )` and cross-field
-`OR` now lower to a nested expression tree (see Query language above).
+`or`/`and` are case-insensitive operators (lowercase is canonicalized to uppercase
+on commit — see Query language above). The remaining operator-looking tokens that
+aren't supported are **reserved** — they emit an explicit "not supported"
+diagnostic instead of silently becoming free text: `!` and lowercase `not` (both
+point at `-field:value` to exclude). Quote a word (`"or"`, `"not"`) to search for
+it as literal text. Top-level grouping with `( )` and cross-field `OR` lower to a
+nested expression tree (see Query language above).
 
 ## Data flow (one source of truth, one direction)
 
