@@ -1248,6 +1248,18 @@ export function useSidebarFilterState(
     const getFacetDisabledState = (
       facet: FilterConfig["facets"][number],
     ): { isDisabled: boolean; reason?: string } => {
+      // A nested tree (cross-field OR / brackets) can't be expressed as flat
+      // facets, so the sidebar is read-only while one is active — the search bar
+      // is the editor. We still render the facets (values + counts) rather than
+      // hiding them, just with their controls disabled.
+      if (isAdvancedFilter) {
+        return {
+          isDisabled: true,
+          reason:
+            "Editing happens in the search bar while an advanced (OR / grouped) filter is active.",
+        };
+      }
+
       const staticDisabled = facet.isDisabled ?? false;
 
       if (staticDisabled) {
@@ -1870,6 +1882,7 @@ export function useSidebarFilterState(
     loading,
     filterState,
     explicitFilterState,
+    isAdvancedFilter,
     updateFilter,
     updateFilterOnly,
     updateOperator,
